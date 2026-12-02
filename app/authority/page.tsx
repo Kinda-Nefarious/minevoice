@@ -26,15 +26,20 @@ import {
   HelpCircle,
   UserCheck,
   Building,
-  Info
+  Info,
+  ClipboardCheck,
+  History
 } from 'lucide-react';
 import Link from 'next/link';
+import Image from 'next/image';
 
 export default function AuthorityPortal() {
   const cases = useAppStore(state => state.cases);
   const updateCaseStatus = useAppStore(state => state.updateCaseStatus);
+  const reportFieldAction = useAppStore(state => state.reportFieldAction);
   const markAuthorityResolved = useAppStore(state => state.markAuthorityResolved);
   const assignDemoInspection = useAppStore(state => state.assignDemoInspection);
+  const completeDemoInspection = useAppStore(state => state.completeDemoInspection);
   const learningMetrics = useAppStore(state => state.learningMetrics);
   const { t } = useTranslation();
 
@@ -43,6 +48,8 @@ export default function AuthorityPortal() {
   const [activeTab, setActiveTab] = useState<'Awaiting' | 'Under review' | 'Resolved'>('Awaiting');
   const [dispatchedActions, setDispatchedActions] = useState<Record<string, string>>({});
   const [selectedRadarPin, setSelectedRadarPin] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const [expandedAuditIds, setExpandedAuditIds] = useState<Record<string, boolean>>({});
 
   // Modals for Actions
   const [resolveModalCaseId, setResolveModalCaseId] = useState<string | null>(null);
@@ -54,6 +61,20 @@ export default function AuthorityPortal() {
   const [dispatchPriority, setDispatchPriority] = useState<'High Priority' | 'Standard' | 'Urgent Environmental Audit'>('High Priority');
   const [dispatchDate, setDispatchDate] = useState('2026-09-22');
   const [dispatchNote, setDispatchNote] = useState('Conduct water sampling at Chikwaka borehole #4 and inspect tailings retention wall.');
+
+  // Modal for Report Field Action
+  const [fieldActionModalCaseId, setFieldActionModalCaseId] = useState<string | null>(null);
+  const [fieldActionSummary, setFieldActionSummary] = useState('');
+  const [fieldActionOfficer, setFieldActionOfficer] = useState('T. Hove (EMA District Environmental Officer)');
+  const [fieldActionDate, setFieldActionDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [fieldActionNotes, setFieldActionNotes] = useState('');
+
+  const triggerToast = (msg: string) => {
+    setActionToast(msg);
+    setTimeout(() => {
+      setActionToast(prev => (prev === msg ? null : prev));
+    }, 5000);
+  };
 
   // For demo, filter EMA-routed cases
   const emaCases = cases.filter(c => c.routes.some(r => r.authority_id === 'ema'));
@@ -92,6 +113,54 @@ export default function AuthorityPortal() {
            c.status === 'Closed without resolution';
   });
 
+  const handleAcknowledgeCase = (id: string, ref: string) => {
+    updateCaseStatus(id, 'Acknowledged', {
+      actor: 'Environmental Management Agency (EMA)',
+      actorRole: 'District Environmental Officer',
+      title: 'Grievance acknowledged by authority',
+      note: `Official receipt logged in EMA Authority Portal for ${ref}.`
+    });
+    triggerToast(`State change logged: ${ref} moved from "Awaiting acknowledgement" to "Acknowledged".`);
+  };
+
+  const handleStartReview = (id: string, ref: string) => {
+    updateCaseStatus(id, 'Under review', {
+      actor: 'Environmental Management Agency (EMA)',
+      actorRole: 'District Environmental Officer',
+      title: 'Statutory review initiated',
+      note: `Case ${ref} moved to formal statutory assessment.`
+    });
+    triggerToast(`State change logged: ${ref} placed "Under review".`);
+  };
+
+  const handleCompleteInspection = (id: string, ref: string) => {
+    completeDemoInspection(id, `Field sampling and site boundary verification completed for ${ref}.`);
+    triggerToast(`State change logged: ${ref} marked "Inspection completed".`);
+  };
+
+  const handleOpenFieldActionModal = (id: string) => {
+    setFieldActionModalCaseId(id);
+    setFieldActionSummary('');
+    setFieldActionOfficer('T. Hove (EMA District Environmental Officer)');
+    setFieldActionDate(new Date().toISOString().split('T')[0]);
+    setFieldActionNotes('');
+  };
+
+  const handleConfirmFieldAction = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fieldActionModalCaseId || !fieldActionSummary.trim()) return;
+    const target = cases.find(c => c.id === fieldActionModalCaseId);
+    reportFieldAction(fieldActionModalCaseId, {
+      actionSummary: fieldActionSummary.trim(),
+      officerName: fieldActionOfficer.trim() || 'EMA Field Unit',
+      actionDate: fieldActionDate,
+      fieldNotes: fieldActionNotes.trim() || undefined,
+      authorityName: 'Environmental Management Agency (EMA)'
+    });
+    setFieldActionModalCaseId(null);
+    triggerToast(`Field action logged on ${target?.reference_number || fieldActionModalCaseId}: Status changed to "Action reported".`);
+  };
+
   const handleOpenResolveModal = (id: string) => {
     setResolveModalCaseId(id);
     setResolveActionSummary('Flushed communal borehole and reinforced chemical slurry diversion trench.');
@@ -101,8 +170,10 @@ export default function AuthorityPortal() {
   const handleConfirmResolve = (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolveModalCaseId) return;
+    const target = cases.find(c => c.id === resolveModalCaseId);
     markAuthorityResolved(resolveModalCaseId, resolveActionSummary, resolveSupportingNote);
     setResolveModalCaseId(null);
+    triggerToast(`State change logged on ${target?.reference_number || resolveModalCaseId}: Awaiting community verification.`);
   };
 
   const handleOpenDispatchModal = (id: string) => {
@@ -112,6 +183,7 @@ export default function AuthorityPortal() {
   const handleConfirmDispatch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!dispatchModalCaseId) return;
+    const target = cases.find(c => c.id === dispatchModalCaseId);
     assignDemoInspection(dispatchModalCaseId, {
       inspector: dispatchInspector,
       priority: dispatchPriority,
@@ -119,6 +191,7 @@ export default function AuthorityPortal() {
       note: dispatchNote
     });
     setDispatchModalCaseId(null);
+    triggerToast(`State change logged on ${target?.reference_number || dispatchModalCaseId}: Inspection assigned.`);
   };
 
   // Pre-calculated Cluster data
@@ -263,10 +336,21 @@ export default function AuthorityPortal() {
         <div className="space-y-0.5">
           <span className="font-bold text-slate-900">Civic Accountability Dispatch Integrity Note:</span>
           <p>
-            Field assignments triggered in this portal are recorded as <strong className="text-slate-800">Demo inspection assignments created within MineVoice (Simulated Workflow)</strong>. They generate structured dispatch packages for statutory intake without claiming false government integration.
+            Field assignments triggered in this portal are recorded as <strong className="text-slate-800">Demo inspection assignments created within MineVoice (Simulated Workflow)</strong>. All state changes (acknowledgement, field actions, inspections, and resolution claims) are permanently logged to each case&apos;s public audit timeline.
           </p>
         </div>
       </div>
+
+      {/* LIVE AUDIT LOG CONFIRMATION BANNER */}
+      {actionToast && (
+        <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between gap-3 text-xs text-emerald-950 shadow-xs animate-in fade-in duration-200">
+          <div className="flex items-center gap-2.5 font-semibold">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{actionToast}</span>
+          </div>
+          <button onClick={() => setActionToast(null)} className="text-emerald-700 hover:text-emerald-900 font-bold">✕</button>
+        </div>
+      )}
 
       {/* ========================================================= */}
       {/* 1. NEEDS ATTENTION VIEW (Requirement #12)                 */}
@@ -338,11 +422,25 @@ export default function AuthorityPortal() {
                   )}
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    {c.status === 'Awaiting acknowledgement' && (
+                      <button
+                        onClick={() => handleAcknowledgeCase(c.id, c.reference_number)}
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors"
+                      >
+                        Acknowledge
+                      </button>
+                    )}
                     <button
                       onClick={() => handleOpenDispatchModal(c.id)}
                       className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors"
                     >
                       Assign Demo Inspection
+                    </button>
+                    <button
+                      onClick={() => handleOpenFieldActionModal(c.id)}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors"
+                    >
+                      Report Field Action
                     </button>
                     <button
                       onClick={() => handleOpenResolveModal(c.id)}
@@ -631,6 +729,51 @@ export default function AuthorityPortal() {
               </div>
             </div>
           </div>
+
+          {/* Authority State-Change & Field Action Audit Log */}
+          <div className="p-6 bg-white border border-slate-200 rounded-3xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <History className="w-4 h-4 text-emerald-700" />
+                Authority State-Change &amp; Field Action Audit Log
+              </h3>
+              <span className="text-xs text-slate-400">Most recent state transitions across cases</span>
+            </div>
+            <div className="space-y-2.5">
+              {emaCases
+                .flatMap(c =>
+                  (c.timeline || []).map(ev => ({
+                    ...ev,
+                    caseRef: c.reference_number
+                  }))
+                )
+                .filter(ev => ev.trust_label === 'Authority verified' || ev.status_code === 'Action reported' || ev.status_code === 'Acknowledged')
+                .slice(-12)
+                .reverse()
+                .map((ev, idx) => (
+                  <div key={`${ev.id}-${idx}`} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link href={`/issues/${ev.caseRef}`} className="font-mono font-bold text-emerald-800 hover:underline">
+                          {ev.caseRef}
+                        </Link>
+                        <span className="font-bold text-slate-900">{ev.title}</span>
+                        {ev.previous_status && ev.status_code && (
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                            {ev.previous_status} &rarr; {ev.status_code}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-slate-600">{ev.description}</p>
+                    </div>
+                    <div className="text-[11px] text-slate-500 shrink-0 sm:text-right">
+                      <div className="font-semibold text-slate-700">{ev.actor}</div>
+                      <div>{ev.timestamp ? new Date(ev.timestamp).toLocaleString() : ev.date}</div>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
         </div>
       )}
 
@@ -857,6 +1000,15 @@ export default function AuthorityPortal() {
           <div className="space-y-6">
             {filteredCases.length === 0 ? (
               <div className="text-center py-20 bg-white border border-slate-200 rounded-3xl">
+                <Image
+                  src="/brand/minevoice-mark.webp"
+                  alt=""
+                  aria-hidden="true"
+                  width={44}
+                  height={44}
+                  referrerPolicy="no-referrer"
+                  className="mx-auto mb-3 h-11 w-11 object-contain opacity-90"
+                />
                 <p className="text-slate-500">No cases found in this view.</p>
               </div>
             ) : (
@@ -867,6 +1019,9 @@ export default function AuthorityPortal() {
                     <div className="flex flex-wrap items-center gap-2.5 mb-3">
                       <span className="px-3 py-1 bg-slate-900 text-white rounded-full text-xs font-mono font-bold">
                         {c.reference_number}
+                      </span>
+                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                        {c.status}
                       </span>
                       <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
                         c.urgency === 'high' ? 'bg-red-50 text-red-700 border-red-200' : 
@@ -910,6 +1065,30 @@ export default function AuthorityPortal() {
                       </div>
                     )}
 
+                    {/* Logged Field Actions (if any) */}
+                    {c.field_actions && c.field_actions.length > 0 && (
+                      <div className="mb-4 p-4 bg-blue-50/60 rounded-2xl border border-blue-200/80 space-y-2">
+                        <div className="flex items-center gap-2 text-xs font-bold text-blue-950 uppercase tracking-wider">
+                          <ClipboardCheck className="w-4 h-4 text-blue-700" />
+                          Reported Field Actions ({c.field_actions.length})
+                        </div>
+                        <div className="space-y-2">
+                          {c.field_actions.map((fa) => (
+                            <div key={fa.id} className="p-3 bg-white rounded-xl border border-blue-100 text-xs space-y-1">
+                              <div className="flex items-center justify-between text-slate-500">
+                                <span className="font-bold text-slate-900">{fa.officer_name}</span>
+                                <span className="font-mono text-[11px]">{fa.action_date}</span>
+                              </div>
+                              <p className="text-slate-800 font-medium">{fa.action_summary}</p>
+                              {fa.field_notes && (
+                                <p className="text-[11px] text-slate-600 italic">Notes: {fa.field_notes}</p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Matched Statutory Obligations */}
                     {c.matched_obligations && c.matched_obligations.length > 0 && (
                       <div className="mb-4 p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
@@ -938,9 +1117,47 @@ export default function AuthorityPortal() {
                         </div>
                       </div>
                     )}
+
+                    {/* State Change Audit Log (Expandable per case) */}
+                    {c.timeline && c.timeline.length > 0 && (
+                      <div className="mb-4">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedAuditIds(prev => ({ ...prev, [c.id]: !prev[c.id] }))}
+                          className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 py-1"
+                        >
+                          <History className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>
+                            {expandedAuditIds[c.id] ? 'Hide' : 'Show'} Logged State History ({c.timeline.length} events)
+                          </span>
+                        </button>
+                        {expandedAuditIds[c.id] && (
+                          <div className="mt-2 p-3 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
+                            {c.timeline.map((ev, idx) => (
+                              <div key={ev.id || idx} className="text-[11px] p-2.5 bg-white rounded-xl border border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                                <div>
+                                  <span className="font-bold text-slate-900">{ev.title}</span>
+                                  {ev.previous_status && ev.status_code && (
+                                    <span className="ml-2 font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                      {ev.previous_status} &rarr; {ev.status_code}
+                                    </span>
+                                  )}
+                                  <p className="text-slate-600 mt-0.5">{ev.description}</p>
+                                </div>
+                                <div className="text-slate-400 shrink-0 sm:text-right font-mono text-[10px]">
+                                  <div>{ev.actor}</div>
+                                  <div>{ev.timestamp ? new Date(ev.timestamp).toLocaleString() : ev.date}</div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     
                     <div className="flex flex-wrap gap-4 text-xs text-slate-500 pt-3 border-t border-slate-100">
                       <span>Reported: {new Date(c.created_at).toLocaleDateString()}</span>
+                      <span>Last Updated: {new Date(c.updated_at).toLocaleString()}</span>
                       <span>District: {c.district}, {c.ward}</span>
                     </div>
                   </div>
@@ -951,7 +1168,7 @@ export default function AuthorityPortal() {
                     
                     {activeTab === 'Awaiting' && (
                       <button 
-                        onClick={() => updateCaseStatus(c.id, 'Acknowledged')}
+                        onClick={() => handleAcknowledgeCase(c.id, c.reference_number)}
                         className="w-full px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
                       >
                         {t('auth_action_ack')}
@@ -960,14 +1177,30 @@ export default function AuthorityPortal() {
                     
                     {activeTab === 'Under review' && (
                       <>
+                        {c.status === 'Acknowledged' && (
+                          <button
+                            onClick={() => handleStartReview(c.id, c.reference_number)}
+                            className="w-full px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-colors"
+                          >
+                            Start Formal Review
+                          </button>
+                        )}
                         <button 
                           onClick={() => handleOpenDispatchModal(c.id)}
                           className="w-full px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors"
                         >
                           Assign Demo Inspection
                         </button>
+                        {c.status === 'Inspection assigned' && (
+                          <button
+                            onClick={() => handleCompleteInspection(c.id, c.reference_number)}
+                            className="w-full px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors"
+                          >
+                            Mark Inspection Completed
+                          </button>
+                        )}
                         <button 
-                          onClick={() => updateCaseStatus(c.id, 'Action reported')}
+                          onClick={() => handleOpenFieldActionModal(c.id)}
                           className="w-full px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors"
                         >
                           Report Field Action
@@ -1135,6 +1368,92 @@ export default function AuthorityPortal() {
                   className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold shadow-sm"
                 >
                   Log Demo Assignment
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* REPORT FIELD ACTION MODAL */}
+      {fieldActionModalCaseId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 border border-slate-200 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+                <ClipboardCheck className="w-5 h-5 text-blue-600" />
+                Report Field Action Taken
+              </h3>
+              <button onClick={() => setFieldActionModalCaseId(null)} className="text-slate-400 hover:text-slate-600">✕</button>
+            </div>
+
+            <div className="p-3 bg-blue-50 rounded-2xl border border-blue-200 text-xs text-blue-950 leading-relaxed">
+              Logging a field action updates the case status to <strong>&ldquo;Action reported&rdquo;</strong>, records the officer and findings in the public accountability timeline, and notifies followers.
+            </div>
+
+            <form onSubmit={handleConfirmFieldAction} className="space-y-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Field Action Summary *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fieldActionSummary}
+                  onChange={e => setFieldActionSummary(e.target.value)}
+                  className="w-full p-3 border border-slate-300 rounded-xl text-slate-900"
+                  placeholder="E.g. Inspected tailings drainage wall and ordered immediate berm reinforcement."
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Field Officer / Unit</label>
+                  <input
+                    type="text"
+                    required
+                    value={fieldActionOfficer}
+                    onChange={e => setFieldActionOfficer(e.target.value)}
+                    className="w-full p-3 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Date of Action</label>
+                  <input
+                    type="date"
+                    required
+                    value={fieldActionDate}
+                    onChange={e => setFieldActionDate(e.target.value)}
+                    className="w-full p-3 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Field Observations / Technical Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={fieldActionNotes}
+                  onChange={e => setFieldActionNotes(e.target.value)}
+                  className="w-full p-3 border border-slate-300 rounded-xl text-slate-900"
+                  placeholder="E.g. Turbidity readings taken downstream; operator given 48-hour compliance directive."
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setFieldActionModalCaseId(null)}
+                  className="px-4 py-2 border border-slate-200 rounded-xl text-slate-600 font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-sm"
+                >
+                  Log Field Action
                 </button>
               </div>
             </form>

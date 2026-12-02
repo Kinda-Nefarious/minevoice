@@ -94,6 +94,7 @@ export default function ReportPage() {
   const audioChunksRef = useRef<Blob[]>([]);
   
   const [isProcessing, setIsProcessing] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
   const [aiResult, setAiResult] = useState<any>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   
@@ -241,6 +242,7 @@ export default function ReportPage() {
 
   // Audio handling
   const startRecording = async () => {
+    setAudioError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mediaRecorder = new MediaRecorder(stream);
@@ -252,20 +254,21 @@ export default function ReportPage() {
       };
 
       mediaRecorder.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        const actualMime = mediaRecorder.mimeType || 'audio/webm';
+        const audioBlob = new Blob(audioChunksRef.current, { type: actualMime });
         const reader = new FileReader();
         reader.readAsDataURL(audioBlob);
         reader.onloadend = async () => {
           const base64data = reader.result as string;
           const base64Audio = base64data.split(',')[1];
-          await submitAudio(base64Audio, audioBlob.type);
+          await submitAudio(base64Audio, actualMime);
         };
       };
 
       mediaRecorder.start();
       setIsRecording(true);
-    } catch (err) {
-      alert('Microphone access denied or not available.');
+    } catch {
+      setAudioError('Microphone access was denied or is unavailable. Please allow microphone permission or switch to typing your report.');
     }
   };
 
@@ -279,6 +282,7 @@ export default function ReportPage() {
 
   const submitText = async () => {
     if (!text.trim()) return;
+    setAudioError(null);
     setIsProcessing(true);
     try {
       const result = await processGrievanceText(text);
@@ -286,22 +290,28 @@ export default function ReportPage() {
       setEditedOriginal(result.original_summary || text);
       setEditedEnglish(result.english_summary || text);
       setStep('understanding');
-    } catch (error) {
-      alert('Failed to process. Please try again.');
+    } catch {
+      setAudioError('Failed to process your report. Please try again.');
     }
     setIsProcessing(false);
   };
 
   const submitAudio = async (base64Audio: string, mimeType: string) => {
+    setAudioError(null);
     setIsProcessing(true);
     try {
-      const result = await processGrievanceAudio(base64Audio, mimeType);
+      const result: any = await processGrievanceAudio(base64Audio, mimeType);
+      if (result?.audioError) {
+        setAudioError(result.errorMessage || 'Could not process voice recording. Please try again or type your report.');
+        setIsProcessing(false);
+        return;
+      }
       setAiResult(result);
-      setEditedOriginal(result.original_summary || 'Voice message recorded by community member.');
-      setEditedEnglish(result.english_summary || result.original_summary || 'Voice message recorded by community member.');
+      setEditedOriginal(result.original_summary || '');
+      setEditedEnglish(result.english_summary || result.original_summary || '');
       setStep('understanding');
-    } catch (error) {
-      alert('Failed to process audio.');
+    } catch {
+      setAudioError('Failed to process audio recording. Please try again or type your report.');
     }
     setIsProcessing(false);
   };
@@ -704,6 +714,22 @@ export default function ReportPage() {
                   <Loader2 className="w-5 h-5 mr-2 animate-spin"/> {t('report_processing')}
                 </div>
               )}
+
+              {audioError && (
+                <div className="w-full max-w-md p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1.5">
+                    <p className="font-medium">{audioError}</p>
+                    <button
+                      type="button"
+                      onClick={() => { setAudioError(null); setInputType('text'); }}
+                      className="text-rose-800 font-bold underline hover:text-rose-950"
+                    >
+                      Switch to typing your report
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -731,16 +757,23 @@ export default function ReportPage() {
               <span>
                 Detected Language:{' '}
                 <strong className="text-slate-900">
-                  {aiResult.detected_language === 'sn' ? 'ChiShona (Shona)' :
-                   aiResult.detected_language === 'nd' ? 'isiNdebele (Ndebele)' :
-                   aiResult.detected_language === 'sw' ? 'Kiswahili (Swahili)' : 'English'}
+                  {aiResult.detected_language_name ||
+                    (aiResult.detected_language === 'sn' ? 'ChiShona (Shona)' :
+                     aiResult.detected_language === 'nd' ? 'isiNdebele (Ndebele)' :
+                     aiResult.detected_language === 'sw' ? 'Kiswahili (Swahili)' :
+                     aiResult.detected_language === 'en' ? 'English' :
+                     (aiResult.detected_language || 'English').toUpperCase())}
                 </strong>
               </span>
             </div>
 
             <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-3 py-1.5 rounded-full">
               <Check className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Direct Community Statement Preserved</span>
+              <span>
+                {aiResult.detected_language && aiResult.detected_language !== 'en'
+                  ? 'Vernacular Preserved + Meaning Translated to English'
+                  : 'Direct Community Statement Preserved'}
+              </span>
             </div>
 
             <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 px-3 py-1.5 rounded-full ml-auto">
@@ -830,7 +863,9 @@ export default function ReportPage() {
               <div className="space-y-4">
                 <div>
                   <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                    Original Community Statement (as reported)
+                    {aiResult.detected_language && aiResult.detected_language !== 'en'
+                      ? `Original Vernacular Statement (${aiResult.detected_language_name || aiResult.detected_language.toUpperCase()})`
+                      : 'Original Community Statement (as reported)'}
                   </span>
                   <div className="mt-1.5 text-slate-900 bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-sm leading-relaxed">
                     &ldquo;{aiResult.original_summary}&rdquo;
@@ -839,7 +874,9 @@ export default function ReportPage() {
 
                 <div>
                   <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                    English Summary for Authorities & Regulators
+                    {aiResult.detected_language && aiResult.detected_language !== 'en'
+                      ? 'English Translation (Meaning Conveyed for Authorities)'
+                      : 'English Summary for Authorities & Regulators'}
                   </span>
                   <p className="mt-1.5 text-slate-900 leading-relaxed font-medium text-sm bg-white p-3.5 rounded-xl border border-slate-200">
                     {aiResult.english_summary}

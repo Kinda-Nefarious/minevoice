@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useAppStore } from '@/lib/store';
 import { useTranslation } from '@/lib/i18n';
 import { 
@@ -195,6 +196,15 @@ export default function IssuesDirectory() {
       <div className="space-y-4">
         {filteredCases.length === 0 ? (
           <div className="text-center py-20 bg-white rounded-3xl border border-slate-200">
+            <Image
+              src="/brand/minevoice-mark.webp"
+              alt=""
+              aria-hidden="true"
+              width={44}
+              height={44}
+              referrerPolicy="no-referrer"
+              className="mx-auto mb-3 h-11 w-11 object-contain opacity-90"
+            />
             <p className="text-slate-500">{t('issues_no_results')}</p>
           </div>
         ) : (

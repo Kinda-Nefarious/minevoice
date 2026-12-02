@@ -14,14 +14,15 @@ const ai = new GoogleGenAI({
 const grievanceSchema = {
   type: Type.OBJECT,
   properties: {
-    detected_language: { type: Type.STRING, description: "Language code: 'en', 'sn' (Shona), 'nd' (Ndebele), 'sw' (Swahili)" },
-    original_summary: { type: Type.STRING, description: "The exact plain-language grievance as reported by the user in their original language. Never invent or embellish facts." },
-    english_summary: { type: Type.STRING, description: "Accurate, faithful English translation and factual summary of what the user reported. Do NOT add unmentioned facts." },
+    detected_language: { type: Type.STRING, description: "ISO language code of the report: e.g. 'en' (English), 'sn' (ChiShona), 'nd' (isiNdebele), 'sw' (Kiswahili), or another ISO 639-1 code if another vernacular is spoken." },
+    detected_language_name: { type: Type.STRING, description: "Human-readable name of the detected language, e.g. 'English', 'ChiShona (Shona)', 'isiNdebele (Ndebele)', 'Kiswahili (Swahili)', etc." },
+    original_summary: { type: Type.STRING, description: "The exact plain-language grievance as spoken or written by the user IN THEIR ORIGINAL LANGUAGE (vernacular preserved verbatim without translating into English). Never invent or embellish facts." },
+    english_summary: { type: Type.STRING, description: "Accurate, faithful English translation and factual summary conveying the exact meaning of what the user reported in their language. If originally in English, keep the exact factual English report. Do NOT add unmentioned facts." },
     category: {
       type: Type.STRING,
       description: "One of: 'Water & Pollution', 'Air, Dust, Noise & Blasting', 'Land & Access', 'Compensation & Relocation', 'Safety & Harm', 'Community Commitments', 'Other / Unsure'",
     },
-    subcategory: { type: Type.STRING, description: "More specific category label based directly on user statement" },
+    subcategory: { type: Type.STRING, description: "More specific category label based directly on the meaning conveyed by the user statement" },
     confidence: { type: Type.NUMBER, description: "Confidence score between 0.0 and 1.0" },
     urgency: { type: Type.STRING, description: "One of: 'low', 'medium', 'high'" },
     immediate_danger: { type: Type.BOOLEAN },
@@ -82,31 +83,33 @@ const grievanceSchema = {
       description: "Specific documentation items that may help document this grievance"
     }
   },
-  required: ["detected_language", "original_summary", "english_summary", "category", "confidence", "urgency", "immediate_danger", "suggested_routes", "matched_obligations"]
+  required: ["detected_language", "detected_language_name", "original_summary", "english_summary", "category", "confidence", "urgency", "immediate_danger", "suggested_routes", "matched_obligations"]
 };
 
-const SYSTEM_INSTRUCTION = `You are an AI assistant performing civic grievance intake for mining-affected communities in Zimbabwe and regional mining corridors.
-The report can be in English, Shona (ChiShona), Ndebele (isiNdebele), or Swahili (Kiswahili).
+const SYSTEM_INSTRUCTION = `You are an AI assistant performing multilingual civic grievance intake for mining-affected communities in Zimbabwe and regional mining corridors.
+Reports can be spoken or written in English, ChiShona (Shona), isiNdebele (Ndebele), Kiswahili (Swahili), or any other regional vernacular language (including natural code-switching).
 
-CRITICAL ACCURACY & FIDELITY INSTRUCTIONS:
-1. STRICT REPORT FIDELITY (DO NOT INVENT DETAILS):
-   - 'original_summary': MUST be the user's actual statement as reported. Do NOT inject unmentioned facts, do NOT hallucinate sirens, cracked walls, chemical froth, dates, or causes if the user did not say them.
-   - 'english_summary': If the report is in English, provide a clean, direct factual summary of the user's actual statement. If in Shona, Ndebele, or Swahili, accurately translate the user's actual words into clear English without adding unmentioned details.
+CRITICAL VOICE & MULTILINGUAL PROCESSING RULES:
+1. VERNACULAR PRESERVATION & ACCURATE ENGLISH TRANSLATION:
+   - Step A (Detect Language): Identify the exact language spoken or written ('en', 'sn', 'nd', 'sw', or appropriate ISO code) and set 'detected_language_name'.
+   - Step B ('original_summary' — Keep in the user's particular language): Transcribe or preserve the user's exact words IN THE ORIGINAL LANGUAGE THEY USED. If they spoke in Shona, Ndebele, Swahili, or another vernacular, 'original_summary' MUST be in that exact vernacular language (do NOT translate 'original_summary' into English). If they spoke in English, 'original_summary' is their exact English statement.
+   - Step C ('english_summary' — Translate into English & convey exact meaning): If the report is in a vernacular language, translate the full meaning conveyed accurately into clear, natural English in 'english_summary'. If the report is already in English, 'english_summary' should be the clean factual English statement matching what they said.
+   - Step D (Understand Meaning Conveyed Without Inventing Facts): Understand the true meaning conveyed in the vernacular (including local idioms, agricultural/water/blasting terms, and community impact) so that 'category', 'subcategory', 'urgency', 'immediate_danger', 'location', and 'matched_obligations' accurately reflect the user's actual grievance. NEVER invent unmentioned sirens, cracked walls, dates, chemical names, or causes.
 2. LOCATION & CONCESSION ANALYSIS ("Where it could possibly be"):
    - Analyze where the issue could possibly be based on any location clues in the text/audio (e.g. Goromonzi, Mutoko, Zvishavane, Shurugwi, Hwange, Bikita, Marange/Chiadzwa, Gwanda, Kwekwe, Bindura, Shamva, Mberengwa, Penhalonga; or rivers like Nyagui, Save, Deka).
    - In location.location_analysis: explicitly explain where it could possibly be based on the report, or state: "Location was not specified in your report. You can select your district and coordinates in the next step."
    - If a specific district or province is mentioned, set location.district and location.province.
    - If a mine or project is mentioned (e.g. Mavambo, Arcadia, Bikita Minerals, Mimosa, Unki, Hwange Colliery), extract it into project_name. Otherwise set project_name to "Local Mining Operation".
 3. STATUTORY OBLIGATION MATCHING:
-   - Identify potential regulatory obligations from the Zimbabwean regulatory framework (EMA Act, SI 6/2007, SI 109/1990, ESIA conditions) that correspond directly to the reported issue.
-   - Use strictly non-adjudicative terms: 'Potential obligation match', 'Possible obligation match', 'Strong obligation match'. Never declare guilt or legal liability.
+   - Identify potential regulatory obligations from the Zimbabwean regulatory framework (EMA Act, SI 6/2007, SI 109/1990, ESIA conditions) that correspond directly to the meaning of the reported issue.
+   - Use strictly non-adjudicative terms: 'Strong obligation match', 'Possible obligation match', 'Contextual obligation'. Never declare guilt or legal liability.
    - Suggest competent authorities (EMA, Ministry of Mines, Rural District Council, Zimbabwe Human Rights Commission).`;
 
 export async function processGrievanceText(text: string) {
   try {
     const response = await ai.models.generateContent({
-      model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
-      contents: `Analyze the following community grievance report: "${text}". Transcribe and preserve the exact issue without adding invented facts. Perform location analysis on where it could possibly be.`,
+      model: process.env.GEMINI_MODEL || "gemini-4-hydrogen",
+      contents: `Analyze the following community grievance report: "${text}". Preserve the user's exact wording in 'original_summary' in the original language used. Understand the full meaning conveyed and provide an accurate English translation/factual summary in 'english_summary' without adding invented facts. Perform location analysis on where it could possibly be.`,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
         responseMimeType: "application/json",
@@ -117,7 +120,7 @@ export async function processGrievanceText(text: string) {
     const jsonStr = response.text?.trim() || "{}";
     const result = JSON.parse(jsonStr);
     // Guarantee that original_summary contains the actual user input if text mode
-    if (!result.original_summary || result.original_summary.length < 5) {
+    if (!result.original_summary || result.original_summary.length < 3) {
       result.original_summary = text;
     }
     return enhanceWithRegistry(result, text);
@@ -130,20 +133,26 @@ export async function processGrievanceText(text: string) {
 export async function processGrievanceAudio(base64Audio: string, mimeType: string) {
   try {
     const sanitizedBase64 = base64Audio.includes(",") ? base64Audio.split(",")[1] : base64Audio;
+    const cleanMimeType = (mimeType || "audio/webm").split(";")[0].trim();
     const audioPart = {
       inlineData: {
-        mimeType: mimeType || "audio/webm",
+        mimeType: cleanMimeType,
         data: sanitizedBase64,
       },
     };
 
     const response = await ai.models.generateContent({
-      model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+      model: process.env.GEMINI_MODEL || "gemini-4-hydrogen",
       contents: { 
         parts: [
           audioPart, 
           { 
-            text: "Transcribe the community member's voice recording accurately into 'original_summary'. Translate it accurately into 'english_summary'. Detect the language (en, sn, nd, sw). Analyze the category, where it could possibly be (location/district/project), and potential statutory obligations. Do NOT invent unmentioned facts." 
+            text: `Listen carefully to the community member's voice recording.
+1. Detect the spoken language (whether vernacular such as ChiShona, isiNdebele, Kiswahili, another regional language, or English).
+2. Transcribe what the speaker actually said IN THAT EXACT LANGUAGE into 'original_summary' (keep vernacular in vernacular; keep English in English).
+3. Understand the full meaning conveyed by the speaker and translate it accurately into English in 'english_summary' (or keep the clean English statement if spoken in English).
+4. Based on the meaning conveyed, determine the category, subcategory, urgency, immediate_danger, where it could possibly be (location/district/project), and potential statutory obligations.
+Do NOT invent or embellish unmentioned facts.`
           }
         ] 
       },
@@ -156,10 +165,21 @@ export async function processGrievanceAudio(base64Audio: string, mimeType: strin
 
     const jsonStr = response.text?.trim() || "{}";
     const result = JSON.parse(jsonStr);
-    return enhanceWithRegistry(result, result.original_summary || "Audio grievance");
-  } catch (error) {
-    console.warn("Audio processing encountered an issue, using verified fallback rules:", error);
-    return getFallbackGrievance("Voice recording submitted by community member regarding local mining operations", 'audio');
+    if (!result.original_summary || !result.english_summary) {
+      return {
+        audioError: true,
+        errorMessage: "Could not transcribe clear speech from the audio recording. Please try speaking closer to the microphone or type your report."
+      };
+    }
+    return enhanceWithRegistry(result, result.original_summary);
+  } catch (error: any) {
+    console.error("Audio processing failed:", error);
+    return {
+      audioError: true,
+      errorMessage: error?.message?.includes("API key") || error?.status === 400 || error?.status === 403
+        ? "Voice transcription requires a valid Gemini API key in Settings > Secrets. You can also type your report directly."
+        : "Voice transcription could not complete right now. Please try recording again or switch to typing your grievance."
+    };
   }
 }
 

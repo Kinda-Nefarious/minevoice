@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import Image from 'next/image';
 import { LanguageSelector } from './LanguageSelector';
 import { NotificationCenter } from './NotificationCenter';
 import { useTranslation } from '@/lib/i18n';
@@ -12,11 +13,25 @@ export function Navigation() {
     <header className="sticky top-0 z-50 w-full border-b bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/60">
       <div className="container mx-auto max-w-7xl flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-6 md:gap-8">
-          <Link href="/" className="flex items-center space-x-2">
-            <span className="inline-block font-bold text-xl tracking-tight text-slate-900 flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span>
-              {t('nav_brand')}
-            </span>
+          <Link href="/" className="flex items-center shrink-0" aria-label="MineVoice Home">
+            <Image
+              src="/brand/minevoice-mark.webp"
+              alt="MineVoice"
+              width={36}
+              height={36}
+              priority
+              referrerPolicy="no-referrer"
+              className="sm:hidden h-9 w-9 object-contain"
+            />
+            <Image
+              src="/brand/minevoice-wordmark.webp"
+              alt="MineVoice"
+              width={144}
+              height={36}
+              priority
+              referrerPolicy="no-referrer"
+              className="hidden sm:block h-9 w-[144px] object-contain"
+            />
           </Link>
           <nav className="hidden md:flex gap-6">
             <Link href="/report" className="flex items-center text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors">

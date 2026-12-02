@@ -79,14 +79,26 @@ export interface GeolocationData {
 export interface TimelineEvent {
   id: string;
   date: string;
+  timestamp?: string;
   title: string;
   actor: string;
   actor_role?: string;
   status_code?: IssueStatus;
+  previous_status?: IssueStatus;
   description: string;
   source?: string;
   attachment_name?: string;
   trust_label: 'Community reported' | 'Authority verified' | 'Internal system' | 'Independent audit';
+}
+
+export interface FieldActionRecord {
+  id: string;
+  recorded_at: string;
+  action_date: string;
+  officer_name: string;
+  authority_name: string;
+  action_summary: string;
+  field_notes?: string;
 }
 
 export interface CommunityVerificationFeedback {
@@ -169,6 +181,7 @@ export interface Case {
   evidence_completeness?: 'Strong documentation' | 'Some supporting evidence' | 'Additional evidence may help' | 'No evidence uploaded yet';
   attachments?: CaseAttachment[];
   reporter_contact?: ReporterContact | null;
+  field_actions?: FieldActionRecord[];
   authority_resolution_claim?: {
     claimed_at: string;
     authority_name: string;
@@ -1028,7 +1041,16 @@ interface AppState {
   
   // Case operations
   addCase: (newCase: Case) => void;
-  updateCaseStatus: (id: string, status: IssueStatus) => void;
+  updateCaseStatus: (
+    id: string,
+    status: IssueStatus,
+    details?: {
+      actor?: string;
+      actorRole?: string;
+      note?: string;
+      title?: string;
+    }
+  ) => void;
   setLanguage: (lang: SupportedLanguage) => void;
 
   // Resolution verification loop
@@ -1043,6 +1065,17 @@ interface AppState {
   ) => void;
 
   // Authority actions
+  reportFieldAction: (
+    caseId: string,
+    details: {
+      actionSummary: string;
+      officerName: string;
+      actionDate: string;
+      fieldNotes?: string;
+      authorityName?: string;
+    }
+  ) => void;
+
   markAuthorityResolved: (
     caseId: string,
     actionSummary: string,
@@ -1108,9 +1141,71 @@ export const useAppStore = create<AppState>()(
         };
       }),
 
-      updateCaseStatus: (id, status) => set((state) => ({
-        cases: state.cases.map(c => c.id === id ? { ...c, status, updated_at: new Date().toISOString() } : c)
-      })),
+      updateCaseStatus: (id, status, details) => set((state) => {
+        const now = new Date().toISOString();
+        const targetCase = state.cases.find(c => c.id === id || c.reference_number === id);
+        const ref = targetCase?.reference_number || id;
+
+        const updatedCases = state.cases.map(c => {
+          if (c.id !== id && c.reference_number !== id) return c;
+          const previousStatus = c.status;
+
+          let defaultTitle = `Status updated to "${status}"`;
+          let defaultDesc = `Case state transitioned from "${previousStatus}" to "${status}".`;
+          if (status === 'Acknowledged') {
+            defaultTitle = 'Grievance acknowledged by authority';
+            defaultDesc = `Status changed from "${previousStatus}" to "Acknowledged". Official regulatory intake confirmed.`;
+          } else if (status === 'Under review') {
+            defaultTitle = 'Case placed under formal review';
+            defaultDesc = `Status changed from "${previousStatus}" to "Under review" for statutory assessment.`;
+          } else if (status === 'Action reported') {
+            defaultTitle = 'Field action reported by authority';
+            defaultDesc = `Status changed from "${previousStatus}" to "Action reported". Authority logged field intervention.`;
+          } else if (status === 'Information requested') {
+            defaultTitle = 'Additional information requested';
+            defaultDesc = `Status changed from "${previousStatus}" to "Information requested". Authority requested follow-up clarification.`;
+          }
+
+          const event: TimelineEvent = {
+            id: `t-status-${Date.now()}`,
+            date: now.split('T')[0],
+            timestamp: now,
+            title: details?.title || defaultTitle,
+            actor: details?.actor || 'Environmental Management Agency (EMA)',
+            actor_role: details?.actorRole || 'District Environmental Officer',
+            previous_status: previousStatus,
+            status_code: status,
+            description: details?.note
+              ? `${details.note} (Transition: ${previousStatus} -> ${status})`
+              : defaultDesc,
+            trust_label: 'Authority verified'
+          };
+
+          return {
+            ...c,
+            status,
+            updated_at: now,
+            timeline: [...(c.timeline || []), event]
+          };
+        });
+
+        const notif: InAppNotification = {
+          id: `notif-status-${Date.now()}`,
+          title: `Status Updated on ${ref}`,
+          message: details?.note
+            ? `${status}: ${details.note}`
+            : `Case ${ref} transitioned to "${status}".`,
+          type: 'obligation',
+          link_url: `/issues/${ref}`,
+          created_at: now,
+          read: false
+        };
+
+        return {
+          cases: updatedCases,
+          notifications: [notif, ...state.notifications]
+        };
+      }),
 
       setLanguage: (language) => set({ language }),
 
@@ -1146,9 +1241,11 @@ export const useAppStore = create<AppState>()(
           const newTimelineEvent: TimelineEvent = {
             id: `t-verify-${Date.now()}`,
             date: now.split('T')[0],
+            timestamp: now,
             title: statusTitle,
             actor: feedback.verifiedBy || 'Community Reporter',
             actor_role: 'Affected Community Member',
+            previous_status: c.status,
             status_code: newStatus,
             description: feedback.notes || `Community verification recorded: ${feedback.verification}`,
             trust_label: 'Community reported'
@@ -1197,10 +1294,69 @@ export const useAppStore = create<AppState>()(
         };
       }),
 
+      reportFieldAction: (caseId, details) => set((state) => {
+        const now = new Date().toISOString();
+        const targetCase = state.cases.find(c => c.id === caseId || c.reference_number === caseId);
+        const ref = targetCase?.reference_number || caseId;
+        const authorityName = details.authorityName || 'Environmental Management Agency (EMA)';
+
+        const updatedCases = state.cases.map(c => {
+          if (c.id !== caseId && c.reference_number !== caseId) return c;
+          const previousStatus = c.status;
+
+          const actionRecord: FieldActionRecord = {
+            id: `fa-${Date.now()}`,
+            recorded_at: now,
+            action_date: details.actionDate || now.split('T')[0],
+            officer_name: details.officerName || 'EMA District Environmental Officer',
+            authority_name: authorityName,
+            action_summary: details.actionSummary,
+            field_notes: details.fieldNotes
+          };
+
+          const event: TimelineEvent = {
+            id: `t-fa-${Date.now()}`,
+            date: details.actionDate || now.split('T')[0],
+            timestamp: now,
+            title: 'Field action reported by authority',
+            actor: details.officerName || 'EMA Field Unit',
+            actor_role: authorityName,
+            previous_status: previousStatus,
+            status_code: 'Action reported',
+            description: `${details.actionSummary}${details.fieldNotes ? ` — Notes: ${details.fieldNotes}` : ''} (Transition: ${previousStatus} -> Action reported)`,
+            trust_label: 'Authority verified'
+          };
+
+          return {
+            ...c,
+            status: 'Action reported' as IssueStatus,
+            updated_at: now,
+            field_actions: [...(c.field_actions || []), actionRecord],
+            timeline: [...(c.timeline || []), event]
+          };
+        });
+
+        const notif: InAppNotification = {
+          id: `notif-fa-${Date.now()}`,
+          title: `Field Action Logged on ${ref}`,
+          message: `${details.officerName || 'Authority'}: ${details.actionSummary}`,
+          type: 'inspection',
+          link_url: `/issues/${ref}`,
+          created_at: now,
+          read: false
+        };
+
+        return {
+          cases: updatedCases,
+          notifications: [notif, ...state.notifications]
+        };
+      }),
+
       markAuthorityResolved: (caseId, actionSummary, supportingNote) => set((state) => {
         const now = new Date().toISOString();
         const updatedCases = state.cases.map(c => {
           if (c.id !== caseId && c.reference_number !== caseId) return c;
+          const previousStatus = c.status;
 
           const resolutionClaim = {
             claimed_at: now,
@@ -1212,9 +1368,11 @@ export const useAppStore = create<AppState>()(
           const event1: TimelineEvent = {
             id: `t-auth-act-${Date.now()}`,
             date: now.split('T')[0],
+            timestamp: now,
             title: 'Authority reported corrective action',
             actor: 'Environmental Management Agency (EMA)',
             actor_role: 'District Environmental Officer',
+            previous_status: previousStatus,
             status_code: 'Action reported',
             description: actionSummary,
             trust_label: 'Authority verified'
@@ -1223,11 +1381,13 @@ export const useAppStore = create<AppState>()(
           const event2: TimelineEvent = {
             id: `t-auth-res-${Date.now() + 1}`,
             date: now.split('T')[0],
+            timestamp: now,
             title: 'Authority marked issue resolved — Awaiting Community Verification',
             actor: 'Environmental Management Agency (EMA)',
             actor_role: 'District Environmental Officer',
+            previous_status: 'Action reported',
             status_code: 'Awaiting community verification',
-            description: 'The responsible authority has reported resolution. Public case is now awaiting community verification.',
+            description: `The responsible authority has reported resolution (Transition: ${previousStatus} -> Awaiting community verification). Public case is now awaiting community verification.`,
             trust_label: 'Authority verified'
           };
 
@@ -1267,6 +1427,7 @@ export const useAppStore = create<AppState>()(
         const now = new Date().toISOString();
         const updatedCases = state.cases.map(c => {
           if (c.id !== caseId && c.reference_number !== caseId) return c;
+          const previousStatus = c.status;
 
           const assignment: DemoInspectionAssignment = {
             inspector_name: details.inspector,
@@ -1281,11 +1442,13 @@ export const useAppStore = create<AppState>()(
           const event: TimelineEvent = {
             id: `t-disp-${Date.now()}`,
             date: now.split('T')[0],
+            timestamp: now,
             title: 'Demo inspection assignment created within MineVoice',
             actor: details.inspector,
             actor_role: 'EMA Inspection Unit (Simulated Assignment)',
+            previous_status: previousStatus,
             status_code: 'Inspection assigned',
-            description: `Inspector ${details.inspector} assigned with ${details.priority}. Proposed field visit date: ${details.proposed_date}. Note: Demo inspection dispatch recorded within MineVoice.`,
+            description: `Inspector ${details.inspector} assigned with ${details.priority}. Proposed field visit date: ${details.proposed_date} (Transition: ${previousStatus} -> Inspection assigned). Note: Demo inspection dispatch recorded within MineVoice.`,
             trust_label: 'Authority verified'
           };
 
@@ -1319,8 +1482,12 @@ export const useAppStore = create<AppState>()(
 
       completeDemoInspection: (caseId, notes) => set((state) => {
         const now = new Date().toISOString();
+        const targetCase = state.cases.find(c => c.id === caseId || c.reference_number === caseId);
+        const ref = targetCase?.reference_number || caseId;
+
         const updatedCases = state.cases.map(c => {
           if (c.id !== caseId && c.reference_number !== caseId) return c;
+          const previousStatus = c.status;
 
           const updatedAssignment: DemoInspectionAssignment = {
             ...(c.demo_inspection || {
@@ -1339,24 +1506,39 @@ export const useAppStore = create<AppState>()(
           const event: TimelineEvent = {
             id: `t-comp-${Date.now()}`,
             date: now.split('T')[0],
+            timestamp: now,
             title: 'Inspection completed (Field sampling logged)',
             actor: updatedAssignment.inspector_name,
             actor_role: updatedAssignment.inspector_title,
+            previous_status: previousStatus,
             status_code: 'Inspection completed',
-            description: notes || 'Field inspection completed and environmental sample logged for verification.',
+            description: `${notes || 'Field inspection completed and environmental sample logged for verification.'} (Transition: ${previousStatus} -> Inspection completed)`,
             trust_label: 'Authority verified'
           };
 
           return {
             ...c,
-            status: 'Under review' as IssueStatus,
+            status: 'Inspection completed' as IssueStatus,
             updated_at: now,
             demo_inspection: updatedAssignment,
             timeline: [...(c.timeline || []), event]
           };
         });
 
-        return { cases: updatedCases };
+        const notif: InAppNotification = {
+          id: `notif-comp-${Date.now()}`,
+          title: `Inspection Completed on ${ref}`,
+          message: notes || 'Field inspection completed and logged.',
+          type: 'inspection',
+          link_url: `/issues/${ref}`,
+          created_at: now,
+          read: false
+        };
+
+        return {
+          cases: updatedCases,
+          notifications: [notif, ...state.notifications]
+        };
       }),
 
       toggleFollow: (target) => {

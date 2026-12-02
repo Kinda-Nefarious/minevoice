@@ -1,8 +1,12 @@
+<p align="center">
+  <img src="public/brand/minevoice-logo.webp" alt="MineVoice" width="160" />
+</p>
+
 # MineVoice
 
 **Speak up. Route it right. Track what happens.**
 
-> A multilingual grievance intelligence and public accountability platform for mining-affected communities.
+> An open-source grievance intelligence and public accountability platform initially focused on mining-affected communities.
 
 ---
 
@@ -554,8 +558,14 @@ minevoice/
 │   ├── regulatory-registry.ts    # Seeded statutory source registry (EMA Act, SIs, ESIA permits)
 │   ├── store.ts                  # Zustand state store with localStorage persistence & seed data
 │   └── utils.ts                  # Classname merging and utility helpers
+├── public/
+│   └── brand/
+│       ├── minevoice-logo.webp   # Official primary stacked MineVoice logo
+│       ├── minevoice-mark.webp   # Official MineVoice monogram mark
+│       └── minevoice-wordmark.webp # Official horizontal MineVoice wordmark
+├── LICENSE                       # Apache License 2.0
 ├── metadata.json                 # AI Studio application metadata and permissions
-├── package.json                  # Dependencies, scripts, and framework configuration
+├── package.json                  # Dependencies, scripts, and Apache-2.0 license metadata
 └── tsconfig.json                 # Strict TypeScript configuration
 ```
 
@@ -688,7 +698,10 @@ Grateful acknowledgement is extended to:
 
 ## License
 
-Distributed under the [MIT License](LICENSE). See `LICENSE` for more information.
+MineVoice is open-source software licensed under the
+[Apache License 2.0](LICENSE).
+
+Copyright © Rufaro Nyakudya.
 
 ---
 

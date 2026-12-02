@@ -32,7 +32,8 @@ import {
   UserCheck,
   UserX,
   MessageSquare,
-  Download
+  Download,
+  ClipboardCheck
 } from 'lucide-react';
 import Link from 'next/link';
 import GuidanceCard from '@/components/GuidanceCard';
@@ -654,6 +655,37 @@ export default function IssueDetail() {
               </section>
             )}
 
+            {/* Authority Reported Field Actions */}
+            {issue.field_actions && issue.field_actions.length > 0 && (
+              <section className="p-6 bg-blue-50/50 rounded-3xl border border-blue-200/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <ClipboardCheck className="w-4 h-4 text-blue-700" />
+                    <h3 className="text-xs font-bold text-blue-950 uppercase tracking-wider">
+                      Reported Field Actions ({issue.field_actions.length})
+                    </h3>
+                  </div>
+                  <span className="text-[11px] font-semibold text-blue-800 bg-blue-100 px-2.5 py-0.5 rounded-full">
+                    Authority Logged
+                  </span>
+                </div>
+                <div className="space-y-2.5">
+                  {issue.field_actions.map((fa) => (
+                    <div key={fa.id} className="p-4 bg-white rounded-2xl border border-blue-200/70 text-xs space-y-1.5 shadow-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500">
+                        <span className="font-bold text-slate-900">{fa.officer_name}</span>
+                        <span className="font-mono text-[11px]">{fa.action_date}</span>
+                      </div>
+                      <p className="text-sm font-semibold text-slate-900">{fa.action_summary}</p>
+                      {fa.field_notes && (
+                        <p className="text-xs text-slate-600 italic">Observations: {fa.field_notes}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* Standardized Public Case Timeline (Requirement #13) */}
             <section>
               <div className="flex items-center justify-between mb-4">
@@ -681,15 +713,22 @@ export default function IssueDetail() {
                     <div className="absolute -left-[17px] mt-1.5 w-3 h-3 bg-emerald-600 rounded-full ring-4 ring-white"></div>
                     <div className="ml-6 p-4 bg-white rounded-2xl border border-slate-200/80 space-y-1.5 shadow-sm">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-slate-900">{event.title}</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-slate-900">{event.title}</span>
+                          {event.previous_status && event.status_code && (
+                            <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                              {event.previous_status} &rarr; {event.status_code}
+                            </span>
+                          )}
+                        </div>
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getTrustBadgeStyle(event.trust_label)}`}>
                           {event.trust_label}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 text-xs text-slate-500">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                         <span>{event.actor}</span>
                         {event.actor_role && <span>• {event.actor_role}</span>}
-                        <span>• {event.date}</span>
+                        <span>• {event.timestamp ? new Date(event.timestamp).toLocaleString() : event.date}</span>
                       </div>
                       <p className="text-xs text-slate-700 leading-relaxed pt-1">
                         {event.description}

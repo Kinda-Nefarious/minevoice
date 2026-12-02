@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useAppStore } from '@/lib/store';
 import { useTranslation } from '@/lib/i18n';
 import { Megaphone, Search, ArrowRight, ShieldCheck, CheckCircle } from 'lucide-react';
@@ -15,7 +16,18 @@ export default function HomePage() {
   return (
     <div className="flex flex-col min-h-screen">
       {/* Hero Section */}
-      <section className="px-4 py-16 md:py-28 max-w-7xl mx-auto w-full flex flex-col items-center text-center">
+      <section className="px-4 py-12 md:py-20 max-w-7xl mx-auto w-full flex flex-col items-center text-center">
+        <div className="mb-6 bg-white rounded-3xl p-3 border border-slate-200/80 shadow-xs">
+          <Image
+            src="/brand/minevoice-logo.webp"
+            alt="MineVoice"
+            width={120}
+            height={120}
+            priority
+            referrerPolicy="no-referrer"
+            className="w-24 h-24 md:w-28 md:h-28 object-contain"
+          />
+        </div>
         <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-slate-900 mb-6 max-w-4xl leading-tight">
           {t('hero_title_1')} <br className="hidden md:block"/> {t('hero_title_2')}
         </h1>
